@@ -17,6 +17,9 @@ $foto_base64 = '';
 if (isset($_POST['foto_base64'])) {
     $base64 = $_POST['foto_base64'];
     $foto_base64 = preg_replace('/^data:image\/\w+;base64,/', '', $base64);
+    // Orientação EXIF + redimensionamento p/ especificação dos faciais
+    require_once __DIR__ . '/../../utils/imagem.php';
+    $foto_base64 = normalizar_foto_base64($foto_base64);
 }
 
 if ($nome === '' || $parentesco === '') {

@@ -72,6 +72,7 @@ while ($row = $result->fetch_assoc()) {
 
     // Sincronizar com todos os dispositivos
     $sucesso_geral = true;
+    $foto_rejeitada = false; // tinha foto no banco, mas o dispositivo recusou
     $detalhes_geral = [];
     
     foreach ($dispositivos as $dispositivo) {
@@ -142,7 +143,11 @@ while ($row = $result->fetch_assoc()) {
                 if (strpos($res_face, 'OK') !== false) {
                     $detalhes_geral[] = "{$nome_dispositivo}: Sincronizado com foto";
                 } else {
-                    $detalhes_geral[] = "{$nome_dispositivo}: Sincronizado sem foto";
+                    // Havia foto no banco e o aparelho recusou (ex.: fora das
+                    // especificações). Sem foto não há reconhecimento facial,
+                    // então isso NÃO pode passar como sincronizado.
+                    $foto_rejeitada = true;
+                    $detalhes_geral[] = "{$nome_dispositivo}: FOTO REJEITADA pelo dispositivo";
                 }
             } else {
                 $detalhes_geral[] = "{$nome_dispositivo}: Sincronizado sem foto";
@@ -153,8 +158,11 @@ while ($row = $result->fetch_assoc()) {
         }
     }
 
-    // Atualizar status baseado no resultado geral
-    if ($sucesso_geral) {
+    // Atualizar status baseado no resultado geral.
+    // Foto rejeitada = facial não vai reconhecer → marca 'falha' (fica
+    // visível e é retentado nas próximas execuções do dia), nunca mais
+    // passa silenciosamente como "sincronizado".
+    if ($sucesso_geral && !$foto_rejeitada) {
         $detalhes = implode('; ', $detalhes_geral);
         $update = $conn->prepare("UPDATE facial_sync SET status = 'sincronizado', horario_sync = NOW(), detalhes = ? WHERE id = ?");
         $update->bind_param("si", $detalhes, $id_sync);
