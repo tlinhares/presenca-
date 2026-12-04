@@ -1,4 +1,9 @@
 <?php
+// BLOQUEIO 04/12/2026: script de manutenção executado por scanner externo via web
+// às 06:35 (quebrou o login de todo o sistema). Só roda em CLI.
+if (PHP_SAPI !== "cli") { http_response_code(403); exit("Proibido"); }
+?>
+<?php
 /**
  * Script para Adicionar Middleware Mobile em Todas as APIs
  * 
