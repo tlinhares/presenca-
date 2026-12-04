@@ -1,0 +1,5 @@
+# Segurança 04/12/2026: endpoints legados com credenciais em query string
+# Só o fetch_dispositivo_tempo_real.php (credenciais via banco) fica acessível
+<FilesMatch "^(fetch_dispositivo(_real|_simples|_demo|_simulado)?\.php|logs_facial\.php)$">
+  Require all denied
+</FilesMatch>
