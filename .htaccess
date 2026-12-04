@@ -6,3 +6,10 @@
 <FilesMatch "^(teste|testar|test)_.*\.php$">
   Require all denied
 </FilesMatch>
+# Varredura 04/12: utilitários de manutenção/diagnóstico sem uso legítimo via web
+<FilesMatch "^(capturar|configurar|executar|simular|debug|criar_tabelas|limpar)_.*\.php$">
+  Require all denied
+</FilesMatch>
+<FilesMatch "^(composer-setup|healthcheck|relatorio_usuarios_sem_cpf|monitor_publico|monitor_terminal|monitor_leitura_facial|monitor_leitura_facial_ssh|index-bkp|resumo_bkp|dashboard_teste)\.php$">
+  Require all denied
+</FilesMatch>
