@@ -5,8 +5,11 @@
  * Roda a cada 5 minutos via crontab. Olha as duas filas de sincronização:
  *  - facial_sync        (restaurante: Entrada/Saída)
  *  - facial_sync_culto  (culto)
- * Cada registro com status 'falha' é avisado UMA vez (tabela alertas_telegram_facial),
- * agrupado por dispositivo numa só mensagem.
+ * Segue o padrão do grupo "Alertas Infra AOM" (notificacoes-telegram.md):
+ *  🔴 PRESENCA | <dispositivo>  — falhas novas, cada registro avisado UMA vez
+ *  🟢 PRESENCA | <dispositivo>  — registros avisados que depois sincronizaram
+ * Uma mensagem por dispositivo e por execução (anti-tempestade); o controle
+ * fica na tabela alertas_telegram_facial.
  *
  * Configuração no .env: TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID.
  * Sem elas o script só registra no log e sai — não envia nada.
@@ -19,6 +22,7 @@ date_default_timezone_set('America/Cuiaba');
 $logFile = __DIR__ . '/../logs/alerta_falhas_facial_telegram.log';
 const JANELA_HORAS = 24;      // só falhas recentes; o histórico antigo não é reavisado
 const MAX_NOMES = 15;         // por dispositivo, para a mensagem não ficar gigante
+const ORIGEM = 'PRESENCA';
 
 function logAlerta(string $msg): void
 {
@@ -31,8 +35,13 @@ function h(?string $s): string
     return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-function enviarTelegram(string $token, string $chatId, string $texto): bool
+/** Formato: "<emoji> <b>ORIGEM</b> | HOST\nmensagem\n<code>detalhe</code>" */
+function enviarTelegram(string $token, string $chatId, string $emoji, string $host, string $mensagem, string $detalhe = ''): bool
 {
+    $texto = $emoji . ' <b>' . ORIGEM . '</b> | ' . h($host) . "\n" . h($mensagem);
+    if ($detalhe !== '') {
+        $texto .= "\n<code>" . h($detalhe) . '</code>';
+    }
     $ch = curl_init("https://api.telegram.org/bot{$token}/sendMessage");
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
@@ -57,6 +66,21 @@ function enviarTelegram(string $token, string $chatId, string $texto): bool
     return true;
 }
 
+function nomeHost(array $dispositivos, int $id): string
+{
+    $d = $dispositivos[$id] ?? null;
+    return $d ? "{$d['nome']} ({$d['tipo_dispositivo']}, {$d['ip']})" : "dispositivo #$id";
+}
+
+function listaNomes(array $registros, callable $linha): string
+{
+    $linhas = array_map($linha, array_slice($registros, 0, MAX_NOMES));
+    if (count($registros) > MAX_NOMES) {
+        $linhas[] = '… e mais ' . (count($registros) - MAX_NOMES);
+    }
+    return implode("\n", $linhas);
+}
+
 try {
     require_once __DIR__ . '/../api/conexao.php';
 
@@ -67,8 +91,15 @@ try {
         exit(0);
     }
 
+    $dispositivos = [];
+    $r = $conn->query('SELECT id, nome, tipo_dispositivo, ip FROM dispositivos_faciais');
+    while ($d = $r->fetch_assoc()) {
+        $dispositivos[(int)$d['id']] = $d;
+    }
+
+    // 1) Falhas novas (🔴)
     $sql = "
-        SELECT 'facial_sync' AS fila, fs.id, fs.id_dispositivo, fs.data, fs.detalhes, fs.tentativas,
+        SELECT 'facial_sync' AS fila, fs.id, fs.id_dispositivo, fs.detalhes,
                GREATEST(COALESCE(fs.ultima_tentativa, '1970-01-01'), COALESCE(fs.horario_sync, '1970-01-01')) AS quando,
                u.nome
           FROM facial_sync fs
@@ -77,7 +108,7 @@ try {
          WHERE fs.status = 'falha' AND a.registro_id IS NULL
            AND GREATEST(COALESCE(fs.ultima_tentativa, '1970-01-01'), COALESCE(fs.horario_sync, '1970-01-01')) >= NOW() - INTERVAL " . JANELA_HORAS . " HOUR
         UNION ALL
-        SELECT 'facial_sync_culto', fc.id, fc.id_dispositivo, fc.data, fc.detalhes, fc.tentativas,
+        SELECT 'facial_sync_culto', fc.id, fc.id_dispositivo, fc.detalhes,
                COALESCE(fc.ultima_tentativa, fc.data_cadastro), u.nome
           FROM facial_sync_culto fc
           LEFT JOIN usuarios u ON u.id = fc.id_usuario
@@ -87,48 +118,65 @@ try {
          ORDER BY quando";
     $rs = $conn->query($sql);
     if (!$rs) {
-        throw new RuntimeException('Erro na consulta: ' . $conn->error);
+        throw new RuntimeException('Erro na consulta de falhas: ' . $conn->error);
     }
-    if ($rs->num_rows === 0) {
-        exit(0);
-    }
-
-    $dispositivos = [];
-    $r = $conn->query('SELECT id, nome, tipo_dispositivo, ip FROM dispositivos_faciais');
-    while ($d = $r->fetch_assoc()) {
-        $dispositivos[(int)$d['id']] = $d;
-    }
-
-    $porDispositivo = [];
+    $falhasPorDisp = [];
     while ($f = $rs->fetch_assoc()) {
-        $porDispositivo[(int)$f['id_dispositivo']][] = $f;
+        $falhasPorDisp[(int)$f['id_dispositivo']][] = $f;
     }
 
     $marcar = $conn->prepare('INSERT IGNORE INTO alertas_telegram_facial (fila, registro_id, enviado_em) VALUES (?, ?, NOW())');
-    foreach ($porDispositivo as $idDisp => $falhas) {
-        $d = $dispositivos[$idDisp] ?? ['nome' => "#$idDisp", 'tipo_dispositivo' => '', 'ip' => '?'];
-        $linhas = [];
-        foreach (array_slice($falhas, 0, MAX_NOMES) as $f) {
+    foreach ($falhasPorDisp as $idDisp => $falhas) {
+        $host = nomeHost($dispositivos, $idDisp);
+        $detalhe = listaNomes($falhas, function ($f) {
             $motivo = trim(preg_replace('/\s+/', ' ', (string)$f['detalhes']));
-            $linhas[] = '• ' . h($f['nome'] ?: 'usuário ' . $f['id']) . ($motivo !== '' ? ' — ' . h(mb_substr($motivo, 0, 120)) : '');
-        }
-        if (count($falhas) > MAX_NOMES) {
-            $linhas[] = '… e mais ' . (count($falhas) - MAX_NOMES);
-        }
-        $texto = "⚠️ <b>Presença: falha ao enviar foto ao facial</b>\n"
-            . 'Dispositivo: <b>' . h($d['nome']) . '</b> (' . h($d['tipo_dispositivo']) . ', ' . h($d['ip']) . ")\n"
-            . count($falhas) . ' falha(s):' . "\n" . implode("\n", $linhas) . "\n\n"
-            . 'Detalhes no painel: Presença Facial.';
-
-        if (enviarTelegram($token, $chatId, $texto)) {
+            return ($f['nome'] ?: 'usuário ' . $f['id']) . ($motivo !== '' ? ' — ' . mb_substr($motivo, 0, 120) : '');
+        });
+        if (enviarTelegram($token, $chatId, '🔴', $host, count($falhas) . ' foto(s) falharam ao sincronizar com o facial', $detalhe)) {
             foreach ($falhas as $f) {
                 $id = (int)$f['id'];
                 $marcar->bind_param('si', $f['fila'], $id);
                 $marcar->execute();
             }
-            logAlerta('Avisado: dispositivo ' . $d['nome'] . ' — ' . count($falhas) . ' falha(s).');
+            logAlerta("Falha avisada: $host — " . count($falhas) . ' registro(s).');
         }
         // se o envio falhou, não marca: tenta de novo na próxima rodada
+    }
+
+    // 2) Recuperações (🟢): avisados antes e que agora estão sincronizados
+    $sql = "
+        SELECT a.fila, a.registro_id, fs.id_dispositivo, u.nome
+          FROM alertas_telegram_facial a
+          JOIN facial_sync fs ON a.fila = 'facial_sync' AND fs.id = a.registro_id
+          LEFT JOIN usuarios u ON u.id = fs.id_usuario
+         WHERE a.resolvido_em IS NULL AND fs.status = 'sincronizado'
+        UNION ALL
+        SELECT a.fila, a.registro_id, fc.id_dispositivo, u.nome
+          FROM alertas_telegram_facial a
+          JOIN facial_sync_culto fc ON a.fila = 'facial_sync_culto' AND fc.id = a.registro_id
+          LEFT JOIN usuarios u ON u.id = fc.id_usuario
+         WHERE a.resolvido_em IS NULL AND fc.status = 'sincronizado'";
+    $rs = $conn->query($sql);
+    if (!$rs) {
+        throw new RuntimeException('Erro na consulta de recuperações: ' . $conn->error);
+    }
+    $okPorDisp = [];
+    while ($f = $rs->fetch_assoc()) {
+        $okPorDisp[(int)$f['id_dispositivo']][] = $f;
+    }
+
+    $resolver = $conn->prepare('UPDATE alertas_telegram_facial SET resolvido_em = NOW() WHERE fila = ? AND registro_id = ?');
+    foreach ($okPorDisp as $idDisp => $oks) {
+        $host = nomeHost($dispositivos, $idDisp);
+        $detalhe = listaNomes($oks, fn($f) => $f['nome'] ?: 'usuário ' . $f['registro_id']);
+        if (enviarTelegram($token, $chatId, '🟢', $host, count($oks) . ' foto(s) sincronizadas após falha', $detalhe)) {
+            foreach ($oks as $f) {
+                $id = (int)$f['registro_id'];
+                $resolver->bind_param('si', $f['fila'], $id);
+                $resolver->execute();
+            }
+            logAlerta("Recuperação avisada: $host — " . count($oks) . ' registro(s).');
+        }
     }
 } catch (Throwable $e) {
     logAlerta('ERRO: ' . $e->getMessage());
