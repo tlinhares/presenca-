@@ -56,8 +56,7 @@ if ($response === false) {
                 echo "<table border='1' style='border-collapse: collapse; width: 100%;'>";
                 echo "<tr><th>Timestamp</th><th>Mensagem</th><th>Tipo</th></tr>";
                 foreach ($json['logs'] as $log) {
-                    $tipoClass = $log['tipo'] === 'error' ? 'color: red;' : 
-                                $log['tipo'] === 'success' ? 'color: green;' : 'color: blue;';
+                    $tipoClass = $log['tipo'] === 'error' ? 'color: red;' : ($log['tipo'] === 'success' ? 'color: green;' : 'color: blue;');
                     echo "<tr>";
                     echo "<td>" . htmlspecialchars($log['timestamp'] ?? '-') . "</td>";
                     echo "<td>" . htmlspecialchars($log['mensagem'] ?? '-') . "</td>";

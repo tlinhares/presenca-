@@ -3,6 +3,9 @@ header('Content-Type: application/json; charset=UTF-8');
 session_start();
 
 include_once(__DIR__ . '/../conexao.php');
+
+// Middleware mobile: converte Bearer Token em sessão PHP se necessário
+require_once __DIR__ . '/../../core/middleware/mobile_auth.php';
 include_once(__DIR__ . '/../../utils/config.php');
 
 if (!isset($_SESSION['usuario_id'])) {

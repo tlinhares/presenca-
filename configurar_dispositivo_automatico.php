@@ -71,7 +71,7 @@ function sincronizarUsuarios($ip, $porta, $usuario, $senha) {
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT, 60);
     curl_setopt($ch, CURLOPT_HTTPAUTH, CURLAUTH_BASIC);
-    curl_setopt($ch, CURLOPT_USERPWD, "$usuario:$senha";
+    curl_setopt($ch, CURLOPT_USERPWD, "$usuario:$senha");
     
     $resposta = curl_exec($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);

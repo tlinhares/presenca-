@@ -4,6 +4,9 @@ session_start();
 
 include_once(__DIR__ . '/../conexao.php');
 
+// Middleware mobile: converte Bearer Token em sessão PHP se necessário
+require_once __DIR__ . '/../../core/middleware/mobile_auth.php';
+
 if (!isset($_SESSION['usuario_id'])) {
     echo json_encode(['status' => 'erro', 'mensagem' => 'Sua sessão expirou. Faça logoff e login novamente para continuar.']);
     exit;

@@ -5,8 +5,8 @@
  */
 
 header('Content-Type: application/json; charset=utf-8');
-require_once '../conexao.php';
-require_once '../../config/timezone.php';
+require_once __DIR__ . '/../conexao.php';
+require_once __DIR__ . '/../../config/timezone.php';
 
 function logLeituraFacial($mensagem) {
     $logFile = __DIR__ . '/../../logs/leitura_facial_culto_' . date('Y-m-d') . '.log';
