@@ -13,3 +13,9 @@
 <FilesMatch "^(composer-setup|healthcheck|relatorio_usuarios_sem_cpf|monitor_publico|monitor_terminal|monitor_leitura_facial|monitor_leitura_facial_ssh|index-bkp|resumo_bkp|dashboard_teste)\.php$">
   Require all denied
 </FilesMatch>
+# Segurança 09/12/2026 (migração para o .58): arquivos que não devem servir via web
+# (relatórios exportados, scripts SQL, documentação, dumps de debug, dotfiles, dependências)
+<FilesMatch "(^\.|\.(sql|md|csv|json|lock|log|sh|txt|bak|backup)$|^relatorio_ressarcimento\.)">
+  Require all denied
+</FilesMatch>
+RedirectMatch 404 ^/(\.git|\.claude|vendor|logs|tmp)(/|$)
